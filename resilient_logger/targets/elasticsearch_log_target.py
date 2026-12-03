@@ -71,7 +71,7 @@ class ElasticsearchLogTarget(AbstractLogTarget):
     def is_required(self) -> bool:
         return self._required
 
-    def submit(self, entry: AbstractLogSourceEntry) -> bool:
+    def submit(self, entry: AbstractLogSourceEntry) -> tuple[bool, Exception | None]:
         document = entry.get_document()
         doc_id = content_hash(document)
 
@@ -87,7 +87,7 @@ class ElasticsearchLogTarget(AbstractLogTarget):
             result = response["result"]
 
             if result == ES_STATUS_CREATED:
-                return True
+                return (True, None)
 
         except ConflictError:
             """
@@ -100,7 +100,7 @@ class ElasticsearchLogTarget(AbstractLogTarget):
                 extra=document,
             )
 
-            return True
+            return (True, None)
         except ApiError as e:
             if e.status_code == 413:
                 """
@@ -108,20 +108,24 @@ class ElasticsearchLogTarget(AbstractLogTarget):
                 Log the details for developer to find the row and handle
                 it manually.
                 """
-                logger.error(
+                exception = Exception(
                     f"Payload is too big for {doc_id}. Source PK: {entry.get_id()}"
                 )
-                return False
+                return (False, exception)
 
             return self._handle_exception(doc_id, entry)
         except Exception:
             return self._handle_exception(doc_id, entry)
 
-        return False
+        return (False, None)
 
-    def _handle_exception(self, doc_id: str, entry: AbstractLogSourceEntry) -> bool:
+    def _handle_exception(
+        self, doc_id: str, entry: AbstractLogSourceEntry
+    ) -> tuple[bool, Exception]:
         """
         Unknown exception, log it and keep going to avoid transaction rollbacks.
         """
-        logger.exception(f"Entry with key {doc_id} failed. Source PK: {entry.get_id()}")
-        return False
+        exception = Exception(
+            f"Entry with key {doc_id} failed. Source PK: {entry.get_id()}"
+        )
+        return (False, exception)

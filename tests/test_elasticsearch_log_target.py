@@ -1,4 +1,3 @@
-import logging
 from base64 import b64encode
 from unittest.mock import MagicMock, patch
 
@@ -145,7 +144,7 @@ def test_http_compression_is_disabled_by_default(mock_elasticsearch):
 
 
 @patch("resilient_logger.targets.elasticsearch_log_target.Elasticsearch")
-def test_es_exception(mock_elasticsearch, caplog):
+def test_es_exception(mock_elasticsearch):
     mock_client_instance = MagicMock()
     mock_elasticsearch.return_value = mock_client_instance
 
@@ -169,21 +168,15 @@ def test_es_exception(mock_elasticsearch, caplog):
     mock_entry.get_document.return_value = {"message": "exception"}
     mock_entry.get_id.return_value = "source_pk_123"
 
-    with caplog.at_level(
-        logging.ERROR, logger="resilient_logger.targets.elasticsearch_log_target"
-    ):
-        target.submit(mock_entry)
+    result, exception = target.submit(mock_entry)
 
-    assert len(caplog.records) == 1, "Expected exactly one error log record"
-    log_record = caplog.records[0]
-
-    assert log_record.levelname == "ERROR"
-    assert log_record.message.startswith("Entry with key ")
-    assert log_record.message.endswith("failed. Source PK: source_pk_123")
+    assert not result, "Expected result to fail"
+    assert exception, "Expected exception to be thrown"
+    assert str(exception).endswith("failed. Source PK: source_pk_123")
 
 
 @patch("resilient_logger.targets.elasticsearch_log_target.Elasticsearch")
-def test_413_payload_too_big(mock_elasticsearch, caplog):
+def test_413_payload_too_big(mock_elasticsearch):
     mock_client_instance = MagicMock()
     mock_elasticsearch.return_value = mock_client_instance
 
@@ -207,14 +200,8 @@ def test_413_payload_too_big(mock_elasticsearch, caplog):
     mock_entry.get_document.return_value = {"message": "massive_log_payload"}
     mock_entry.get_id.return_value = "source_pk_123"
 
-    with caplog.at_level(
-        logging.ERROR, logger="resilient_logger.targets.elasticsearch_log_target"
-    ):
-        target.submit(mock_entry)
+    result, exception = target.submit(mock_entry)
 
-    assert len(caplog.records) == 1, "Expected exactly one error log record"
-    log_record = caplog.records[0]
-
-    assert log_record.levelname == "ERROR"
-    assert log_record.message.startswith("Payload is too big for ")
-    assert log_record.message.endswith("Source PK: source_pk_123")
+    assert not result, "Expected result to fail"
+    assert exception, "Expected exception to be thrown"
+    assert str(exception).startswith("Payload is too big for")

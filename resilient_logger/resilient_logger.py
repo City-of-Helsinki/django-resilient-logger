@@ -4,6 +4,7 @@ from typing import TypeVar, cast
 
 from django.db import transaction
 
+from resilient_logger.errors.batch_submission_error import BatchSubmissionError
 from resilient_logger.sources import AbstractLogSource
 from resilient_logger.sources.abstract_log_source_entry import AbstractLogSourceEntry
 from resilient_logger.targets import AbstractLogTarget
@@ -64,6 +65,7 @@ class ResilientLogger:
     @transaction.atomic
     def submit_unsent_entries(self) -> dict[str, bool]:
         results: dict[str, bool] = {}
+        errors: list[str] = []
 
         for count, entry in enumerate(self._get_unsent_entries()):
             if count >= self._batch_limit:
@@ -71,11 +73,23 @@ class ResilientLogger:
                 break
 
             entry_id = str(entry.get_id())
-            result = self._submit(entry)
+            result, exception = self._submit(entry)
             results[entry_id] = result
 
             if result:
                 entry.mark_sent()
+            else:
+                if exception is not None:
+                    msg = " ".join(str(exception).split()).strip()
+                    errors.append(f"[{entry_id}] {type(exception).__name__}: {msg}")
+                else:
+                    errors.append(
+                        f"[{entry_id}] Submission returned False without exception"
+                    )
+
+        if errors:
+            exc = BatchSubmissionError(errors)
+            logger.error(exc, exc_info=exc)
 
         return results
 
@@ -92,19 +106,21 @@ class ResilientLogger:
 
         return deleted_ids
 
-    def _submit(self, source: AbstractLogSourceEntry) -> bool:
+    def _submit(self, source: AbstractLogSourceEntry) -> tuple[bool, Exception | None]:
         for log_target in self._log_targets:
             submitted = False
+            exception = None
 
             try:
-                submitted = log_target.submit(source)
-            except Exception:
-                logger.exception("Log target threw while submitting")
+                submitted, exception = log_target.submit(source)
+            except Exception as ex:
+                submitted = False
+                exception = ex
 
             if not submitted and log_target.is_required():
-                return False
+                return (False, exception)
 
-        return True
+        return (True, None)
 
     def _get_unsent_entries(self) -> Iterator[AbstractLogSourceEntry]:
         """
