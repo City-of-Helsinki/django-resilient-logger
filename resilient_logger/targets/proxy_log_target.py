@@ -16,7 +16,7 @@ class ProxyLogTarget(AbstractLogTarget):
     def is_required(self) -> bool:
         return self._required
 
-    def submit(self, entry: AbstractLogSource) -> bool:
+    def submit(self, entry: AbstractLogSource) -> tuple[bool, Exception | None]:
         document = entry.get_document()
         audit_event = document["audit_event"]
         actor = audit_event.get("actor", "unknown")
@@ -28,4 +28,4 @@ class ProxyLogTarget(AbstractLogTarget):
 
         context = {**extra, "actor": actor, "operation": operation, "target": target}
         self._logger.log(level=level, msg=message, extra=context)
-        return True
+        return (True, None)
