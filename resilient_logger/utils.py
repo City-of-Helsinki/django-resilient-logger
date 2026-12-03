@@ -13,7 +13,7 @@ from django.core.serializers.json import DjangoJSONEncoder
 from django.db import models
 from django.utils.module_loading import import_string
 
-from resilient_logger.errors.missing_context_error import MissingContextError
+from resilient_logger.errors import MissingContextError
 
 # Type alias for clarity across the codebase
 ActorResolverCallable: TypeAlias = Callable[[models.Model | dict], dict]

@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from elasticsearch8 import ApiError
 
+from resilient_logger.errors import ResilientLoggerError, WrappedError
 from resilient_logger.targets import ElasticsearchLogTarget
 
 scheme = "https"
@@ -165,28 +166,32 @@ def test_es_exception(mock_elasticsearch, caplog):
         es_host="localhost",
     )
 
+    dummy_id = "source_pk_123"
     mock_entry = MagicMock()
     mock_entry.get_document.return_value = {"message": "exception"}
-    mock_entry.get_id.return_value = "source_pk_123"
+    mock_entry.get_id.return_value = dummy_id
 
-    with caplog.at_level(
-        logging.ERROR, logger="resilient_logger.targets.elasticsearch_log_target"
-    ):
-        target.submit(mock_entry)
+    with caplog.at_level(logging.WARNING):
+        result, exception = target.submit(mock_entry)
 
-    assert len(caplog.records) == 1, "Expected exactly one error log record"
-    log_record = caplog.records[0]
+    assert not result, "Expected result to fail"
+    assert isinstance(exception, ResilientLoggerError)
+    assert isinstance(exception, WrappedError)
+    assert exception.orig_ex is api_error
+    assert "Entry with key" in str(exception)
+    assert f"failed. Source PK: {dummy_id}" in str(exception)
 
-    assert log_record.levelname == "ERROR"
-    assert log_record.message.startswith("Entry with key ")
-    assert log_record.message.endswith("failed. Source PK: source_pk_123")
+    warning_records = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warning_records) == 1
+    record = warning_records[0]
+    assert record.name == "resilient_logger.targets.elasticsearch_log_target"
+    assert f"failed. Source PK: {dummy_id}" in record.getMessage()
+    assert record.exc_info is not None
+    assert record.exc_info[1] is api_error
 
 
 @patch("resilient_logger.targets.elasticsearch_log_target.Elasticsearch")
 def test_413_payload_too_big(mock_elasticsearch, caplog):
-    mock_client_instance = MagicMock()
-    mock_elasticsearch.return_value = mock_client_instance
-
     mock_meta = MagicMock()
     mock_meta.status = 413
     api_error = ApiError(
@@ -194,7 +199,7 @@ def test_413_payload_too_big(mock_elasticsearch, caplog):
         meta=mock_meta,
         body={"error": "Payload too big"},
     )
-    mock_client_instance.index.side_effect = api_error
+    mock_elasticsearch.return_value.index.side_effect = api_error
 
     target = ElasticsearchLogTarget(
         es_username="test_user",
@@ -203,18 +208,26 @@ def test_413_payload_too_big(mock_elasticsearch, caplog):
         es_host="localhost",
     )
 
+    dummy_id = "source_pk_123"
     mock_entry = MagicMock()
     mock_entry.get_document.return_value = {"message": "massive_log_payload"}
-    mock_entry.get_id.return_value = "source_pk_123"
+    mock_entry.get_id.return_value = dummy_id
 
-    with caplog.at_level(
-        logging.ERROR, logger="resilient_logger.targets.elasticsearch_log_target"
-    ):
-        target.submit(mock_entry)
+    with caplog.at_level(logging.WARNING):
+        result, exception = target.submit(mock_entry)
 
-    assert len(caplog.records) == 1, "Expected exactly one error log record"
-    log_record = caplog.records[0]
+    assert not result, "Expected result to fail"
+    assert isinstance(exception, ResilientLoggerError)
+    assert isinstance(exception, WrappedError)
+    assert exception.orig_ex is api_error
+    assert "Payload is too big" in str(exception)
+    assert f"Source PK: {dummy_id}" in str(exception)
 
-    assert log_record.levelname == "ERROR"
-    assert log_record.message.startswith("Payload is too big for ")
-    assert log_record.message.endswith("Source PK: source_pk_123")
+    warning_records = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warning_records) == 1
+    record = warning_records[0]
+    assert record.name == "resilient_logger.targets.elasticsearch_log_target"
+    assert dummy_id in record.getMessage()
+    assert record.exc_info is not None
+    assert record.exc_info[1] is api_error
+    assert record.stack_info is None

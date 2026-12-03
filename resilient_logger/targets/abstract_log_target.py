@@ -9,5 +9,5 @@ class AbstractLogTarget(ABC):
         raise NotImplementedError()
 
     @abstractmethod
-    def submit(self, entry: AbstractLogSourceEntry) -> bool:
+    def submit(self, entry: AbstractLogSourceEntry) -> tuple[bool, Exception | None]:
         raise NotImplementedError()
