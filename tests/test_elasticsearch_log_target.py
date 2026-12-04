@@ -172,7 +172,7 @@ def test_es_exception(mock_elasticsearch):
 
     assert not result, "Expected result to fail"
     assert exception, "Expected exception to be thrown"
-    assert str(exception).endswith("failed. Source PK: source_pk_123")
+    assert "failed. Source PK: source_pk_123" in str(exception)
 
 
 @patch("resilient_logger.targets.elasticsearch_log_target.Elasticsearch")

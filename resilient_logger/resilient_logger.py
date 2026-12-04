@@ -4,7 +4,8 @@ from typing import TypeVar, cast
 
 from django.db import transaction
 
-from resilient_logger.errors.batch_submission_error import BatchSubmissionError
+from resilient_logger.errors.combined_error import CombinedError
+from resilient_logger.errors.wrapped_error import WrappedError
 from resilient_logger.sources import AbstractLogSource
 from resilient_logger.sources.abstract_log_source_entry import AbstractLogSourceEntry
 from resilient_logger.targets import AbstractLogTarget
@@ -65,7 +66,7 @@ class ResilientLogger:
     @transaction.atomic
     def submit_unsent_entries(self) -> dict[str, bool]:
         results: dict[str, bool] = {}
-        errors: list[str] = []
+        errors: list[Exception] = []
 
         for count, entry in enumerate(self._get_unsent_entries()):
             if count >= self._batch_limit:
@@ -80,15 +81,18 @@ class ResilientLogger:
                 entry.mark_sent()
             else:
                 if exception is not None:
-                    msg = " ".join(str(exception).split()).strip()
-                    errors.append(f"[{entry_id}] {type(exception).__name__}: {msg}")
+                    errors.append(
+                        WrappedError(
+                            f"[{entry_id}] {type(exception).__name__}", exception
+                        )
+                    )
                 else:
                     errors.append(
-                        f"[{entry_id}] Submission returned False without exception"
+                        Exception(f"[{entry_id}] failed without proper exception")
                     )
 
         if errors:
-            exc = BatchSubmissionError(errors)
+            exc = CombinedError("One or more log entries failed", errors)
             logger.error(exc, exc_info=exc)
 
         return results

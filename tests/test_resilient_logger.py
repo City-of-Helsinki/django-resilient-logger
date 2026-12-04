@@ -6,7 +6,8 @@ from unittest.mock import patch
 
 import pytest
 
-from resilient_logger.resilient_logger import BatchSubmissionError, ResilientLogger
+from resilient_logger.errors.combined_error import CombinedError
+from resilient_logger.resilient_logger import ResilientLogger
 from resilient_logger.sources import AbstractLogSource
 from resilient_logger.sources.abstract_log_source_entry import AbstractLogSourceEntry
 from resilient_logger.targets import AbstractLogTarget
@@ -80,7 +81,6 @@ def test_submit_unsent_entries_logs_batch_error_and_commits_sent_entries(
     e3 = FakeEntry("3")
     source = FakeSource([e1, e2, e3])
     raw_msg = "line one\n  line two\r\nline three"
-    expected_clean_msg = " ".join(raw_msg.split())
 
     def submit_side_effect(
         entry: AbstractLogSourceEntry,
@@ -106,10 +106,11 @@ def test_submit_unsent_entries_logs_batch_error_and_commits_sent_entries(
     error_records = [r for r in caplog.records if r.levelno == logging.ERROR]
     assert len(error_records) == 1
     record = error_records[0]
-    assert f"[2] RuntimeError: {expected_clean_msg}" in record.message
+    assert f"[2] RuntimeError | {raw_msg}" in record.message
     assert record.exc_info is not None
-    assert isinstance(record.exc_info[1], BatchSubmissionError)
-    assert record.exc_info[1].errors == [f"[2] RuntimeError: {expected_clean_msg}"]
+    assert isinstance(record.exc_info[1], CombinedError)
+    errors_mapped = [str(e) for e in record.exc_info[1].errors]
+    assert errors_mapped == [f"[2] RuntimeError | {raw_msg}"]
 
 
 @pytest.mark.django_db
@@ -163,11 +164,9 @@ def test_submit_unsent_entries_required_target_false_without_exception(
     assert entry.sent is False
     error_records = [r for r in caplog.records if r.levelno == logging.ERROR]
     assert len(error_records) == 1
-    assert (
-        "[99] Submission returned False without exception" in error_records[0].message
-    )
+    assert "[99] failed without proper exception" in error_records[0].message
     assert error_records[0].exc_info is not None
-    assert isinstance(error_records[0].exc_info[1], BatchSubmissionError)
+    assert isinstance(error_records[0].exc_info[1], CombinedError)
 
 
 @pytest.mark.django_db
@@ -240,10 +239,10 @@ def test_submit_unsent_entries_logs_dynamic_batch_error_without_duplicate_messag
     error_records = [r for r in caplog.records if r.levelno == logging.ERROR]
     assert len(error_records) == 1
     record = error_records[0]
-    assert "BatchSubmissionError: One or more log entries failed" in record.message
-    assert "[2] RuntimeError: rejected by remote" in record.message
+    assert "CombinedError: One or more log entries failed" in record.message
+    assert "[2] RuntimeError | rejected by remote" in record.message
     assert record.exc_info is not None
-    assert isinstance(record.exc_info[1], BatchSubmissionError)
+    assert isinstance(record.exc_info[1], CombinedError)
 
 
 def test_create_instantiates_sources_and_targets_without_mutating_config() -> None:

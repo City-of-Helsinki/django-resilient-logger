@@ -3,6 +3,7 @@ from urllib.parse import urlparse
 
 from elasticsearch8 import ApiError, ConflictError, Elasticsearch
 
+from resilient_logger.errors.wrapped_error import WrappedError
 from resilient_logger.sources.abstract_log_source_entry import AbstractLogSourceEntry
 from resilient_logger.targets import AbstractLogTarget
 from resilient_logger.utils import content_hash
@@ -113,19 +114,19 @@ class ElasticsearchLogTarget(AbstractLogTarget):
                 )
                 return (False, exception)
 
-            return self._handle_exception(doc_id, entry)
-        except Exception:
-            return self._handle_exception(doc_id, entry)
+            return self._handle_exception(doc_id, entry, e)
+        except Exception as e:
+            return self._handle_exception(doc_id, entry, e)
 
         return (False, None)
 
     def _handle_exception(
-        self, doc_id: str, entry: AbstractLogSourceEntry
+        self, doc_id: str, entry: AbstractLogSourceEntry, orig_ex: Exception
     ) -> tuple[bool, Exception]:
         """
         Unknown exception, log it and keep going to avoid transaction rollbacks.
         """
-        exception = Exception(
-            f"Entry with key {doc_id} failed. Source PK: {entry.get_id()}"
+        ex = WrappedError(
+            f"Entry with key {doc_id} failed. Source PK: {entry.get_id()}", orig_ex
         )
-        return (False, exception)
+        return (False, ex)
