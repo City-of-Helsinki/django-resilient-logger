@@ -1,6 +1,13 @@
 <!-- DOCTOC SKIP -->
 # Changelog
 
+## [3.2.0](https://github.com/City-of-Helsinki/django-resilient-logger/compare/v3.1.1...v3.2.0) (2026-12-10)
+
+
+### Features
+
+* Merge error messages into single batch ([9dbe37f](https://github.com/City-of-Helsinki/django-resilient-logger/commit/9dbe37f442500a7077c330b3801e5e67f70ff25b))
+
 ## [3.1.1](https://github.com/City-of-Helsinki/django-resilient-logger/compare/v3.1.0...v3.1.1) (2026-11-05)
 
 
